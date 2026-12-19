@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Flatpak package of linauto: the session, compositor, gadget service and
+# car user interface, built from the crates in cargo-sources.json and the
+# sources of the checkout (flatpak/build.sh builds the committed HEAD).
+app-id: org.linauto.Linauto
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.llvm20
+command: linauto-session
+
+finish-args:
+  # USB accessory mode (the gadget service on the host hands over the
+  # socket and the endpoints), PipeWire, BlueZ and the data sources of the
+  # car user interface.
+  - --share=network
+  - --allow=bluetooth
+  - --device=all
+  - --filesystem=/run/linauto
+  - --filesystem=xdg-run/pipewire-0
+  # D-Bus services of linauto and the services of the phone it talks to.
+  - --own-name=org.linauto.Session
+  - --own-name=org.linauto.Car
+  - --own-name=org.linauto.Host
+  - --own-name=org.linauto.CarDemo
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.NotificationManager
+  - --talk-name=org.kde.spacebar
+  - --talk-name=org.kde.spacebar.Daemon
+  - --talk-name=org.kde.telephony.CallHistoryDatabase
+  - --talk-name=org.kde.plasmashell
+  - --talk-name=org.kde.plasma.dialer
+  - --talk-name=org.kde.people
+  - --talk-name=org.mpris.MediaPlayer2.*
+  - --system-talk-name=org.freedesktop.login1
+  - --system-talk-name=org.bluez
+  - --system-talk-name=org.freedesktop.ModemManager1
+
+modules:
+  # Not part of org.kde.Sdk//6.11: KPeople and LayerShellQt for the
+  # car user interface. Versions match the KF6 6.33 and Qt 6.11 of the
+  # runtime (KPeople 6.33.0 and LayerShellQt 6.8.4).
+  - name: kpeople
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTING=OFF
+      - -DENABLE_EXAMPLES=OFF
+    sources:
+      - type: archive
+        url: https://download.kde.org/stable/frameworks/6.33/kpeople-6.33.0.tar.xz
+        sha256: ca26ba6dadacdf6730e970b9fabb0fadcbbd719aa8fbd5ea4500200f9a77ed02
+  - name: layer-shell-qt
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTING=OFF
+    sources:
+      - type: archive
+        url: https://download.kde.org/stable/plasma/6.8.4/layer-shell-qt-6.8.4.tar.xz
+        sha256: 56a82dfa65ac139561bc27c68768746ba4ad521eb85112b3c41308bf301c9130
+
+  - name: linauto
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      prepend-path: /usr/lib/sdk/llvm20/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
+      env:
+        CARGO_HOME: /run/build/linauto/cargo
+        CARGO_NET_OFFLINE: 'true'
+        LIBCLANG_PATH: /usr/lib/sdk/llvm20/lib
+    build-commands:
+      - cargo build --release --frozen --features linauto-compositor/tuxling --features linauto-capture/tool --bin linauto-session --bin linauto-compositor --bin linauto-usbd --bin linauto-ident --bin linauto-capture
+      - install -D -m 755 target/release/linauto-session /app/bin/linauto-session
+      - install -D -m 755 target/release/linauto-compositor /app/bin/linauto-compositor
+      - install -D -m 755 target/release/linauto-usbd /app/bin/linauto-usbd
+      - install -D -m 755 target/release/linauto-ident /app/bin/linauto-ident
+      - install -D -m 755 target/release/linauto-capture /app/bin/linauto-capture
+      - cmake -S ui -B build-ui -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app -DCMAKE_PREFIX_PATH=/app -DTUXLING=ON -DBUILD_TESTING=OFF
+      - cmake --build build-ui --parallel
+      - cmake --install build-ui
+      - install -D -m 644 data/session.toml /app/share/doc/linauto/session.toml
+      - install -D -m 644 data/usbd.toml /app/share/doc/linauto/usbd.toml
+    sources:
+      - type: dir
+        path: ..
+      - cargo-sources.json
