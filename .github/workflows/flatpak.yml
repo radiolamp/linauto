@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Flatpak bundle for aarch64, built by flatpak/build.sh on every push
+# to the main branch and on request (Actions, "Run workflow"). Every build
+# leaves the bundle and its checksums as an artifact.
+name: flatpak
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Flatpak
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder xz-utils elfutils
+          sudo flatpak remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install --system -y --noninteractive flathub \
+            org.kde.Platform//6.11 org.kde.Sdk//6.11 \
+            org.freedesktop.Sdk.Extension.rust-stable//25.08 \
+            org.freedesktop.Sdk.Extension.llvm20//25.08
+      - id: build
+        run: |
+          flatpak/build.sh "$RUNNER_TEMP/flatpak"
+          cat "$RUNNER_TEMP/flatpak/VERSION" >> "$GITHUB_OUTPUT"
+          { echo '```'; cat "$RUNNER_TEMP/flatpak/SHA256SUMS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linauto_${{ steps.build.outputs.version }}_aarch64_flatpak
+          path: ${{ runner.temp }}/flatpak/
+          if-no-files-found: error
